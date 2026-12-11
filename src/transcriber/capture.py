@@ -115,9 +115,16 @@ def detect_recording_targets(dump_json: str | None = None) -> RecordingTargets:
     Выход выбирается по умолчанию pactl (туда играют встречи), а не «первый
     попавшийся»: в системе может быть несколько выходов (аналог, HDMI).
     """
-    serials = parse_pw_serials(dump_json if dump_json is not None else _run_pwdump())
-    sink_name = _run_pactl(["get-default-sink"])
-    mic_name = _run_pactl(["get-default-source"])
+    try:
+        serials = parse_pw_serials(dump_json if dump_json is not None else _run_pwdump())
+        sink_name = _run_pactl(["get-default-sink"])
+        mic_name = _run_pactl(["get-default-source"])
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "Аудиосистема PipeWire не найдена (pactl/pw-dump отсутствуют). "
+            "Живая запись работает на Linux с PipeWire; на macOS и Windows "
+            "используйте импорт файлов записей."
+        ) from exc
     sink, mic = serials.get(sink_name), serials.get(mic_name)
     if not sink or not mic:
         raise RuntimeError(

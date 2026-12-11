@@ -20,21 +20,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from .asr import Transcriber
+from .asr import Transcriber, detect_device
 
 SPEAKER_FALLBACK = "Собеседник"
-
-
-def pick_device() -> tuple[str, str]:
-    """(device, compute_type) по наличию CUDA; CPU-путь для macOS и без NVIDIA."""
-    try:
-        import torch
-
-        if torch.cuda.is_available():
-            return "cuda", "float16"
-    except ImportError:
-        pass  # в тестах torch может отсутствовать — уходит в CPU
-    return "cpu", "int8"
 
 
 def read_wav_float32(path: Path) -> tuple[np.ndarray, int]:
@@ -71,9 +59,11 @@ def transcribe_session(
     audio, _rate = read_wav_float32(wav_path)
     owns_transcriber = transcriber is None
     if transcriber is None:
-        device, compute_type = pick_device()
+        device, compute_type = detect_device()
         progress(f"модель {model_size} ({device}, {compute_type})…")
-        transcriber = Transcriber(model_size=model_size, device=device, compute_type=compute_type, language=language)
+        transcriber = Transcriber(
+            model_size=model_size, device=device, compute_type=compute_type, language=language
+        )
     try:
         check_cancelled()
         progress("расшифровка faster-whisper (word-таймстемпы)…")

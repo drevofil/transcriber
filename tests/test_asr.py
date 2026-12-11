@@ -141,3 +141,16 @@ def test_transcriber_real_gpu_english(jfk_16k_mono):
     # RTF: 11 с аудио должны распознаваться быстрее реального времени.
     assert elapsed < 11.0
     print(f"\nlarge-v3 RTF: {elapsed / 11.0:.3f}")
+
+
+def test_device_auto_select(monkeypatch):
+    """Без явных device/compute_type параметры определяются автоматически."""
+    import transcriber.asr as asr_module
+
+    monkeypatch.setattr(asr_module, "detect_device", lambda: ("cpu", "int8"))
+    models = []
+    tr = Transcriber(model_provider=make_provider(models))
+    tr.load()
+    assert tr.device == "cpu"
+    assert tr.compute_type == "int8"
+    assert models[0] == {"size": "large-v3", "device": "cpu", "compute_type": "int8"}

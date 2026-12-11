@@ -1,4 +1,4 @@
-"""Обёртка faster-whisper: транскрибация коротких реплик на GPU.
+"""Обёртка faster-whisper: транскрибация реплик (GPU на Linux, CPU на macOS).
 
 Модель одна, вызовы из одного ASR-потока (см. pipeline), поэтому блокировка
 не нужна; для страховки вокруг transcribe() стоит threading.Lock.
@@ -24,14 +24,34 @@ class TextSegment:
     words: list[dict] = field(default_factory=list)  # {word, start, end}
 
 
+def detect_device() -> tuple[str, str]:
+    """(device, compute_type) по наличию CUDA: NVIDIA → float16, иначе CPU → int8.
+
+    На macOS (Apple Silicon) CUDA нет — faster-whisper идёт через CPU;
+    int8 на ARM64 быстрее и экономнее памяти, чем float16.
+    """
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return "cuda", "float16"
+    except ImportError:
+        pass  # без torch (моки) — параметры значения не имеют
+    return "cpu", "int8"
+
+
 class Transcriber:
-    """Ленивая загрузка модели Whisper; transcribe() принимает float32 [-1,1] 16 кГц."""
+    """Ленивая загрузка модели Whisper; transcribe() принимает float32 [-1,1] 16 кГц.
+
+    device/compute_type=None выбираются автоматически (detect_device) при
+    первой загрузке модели; явные значения оставлены для тестов и отладки.
+    """
 
     def __init__(
         self,
         model_size: str = "large-v3",
-        device: str = "cuda",
-        compute_type: str = "float16",
+        device: str | None = None,
+        compute_type: str | None = None,
         language: str = "ru",
         beam_size: int = 1,
         model_provider: Callable[[str, str, str], object] | None = None,
@@ -48,12 +68,17 @@ class Transcriber:
     def load(self) -> None:
         if self._model is not None:
             return
+        if self.device is None or self.compute_type is None:
+            detected_device, detected_compute = detect_device()
+            self.device = self.device or detected_device
+            self.compute_type = self.compute_type or detected_compute
         if self._model_provider is not None:
             self._model = self._model_provider(self.model_size, self.device, self.compute_type)
         else:
-            from transcriber.cuda_setup import preload_nvidia_libs
+            if self.device == "cuda":
+                from transcriber.cuda_setup import preload_nvidia_libs
 
-            preload_nvidia_libs()
+                preload_nvidia_libs()
             from faster_whisper import WhisperModel
 
             self._model = WhisperModel(
