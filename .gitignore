@@ -1,0 +1,12 @@
+.venv/
+.venv-nemo/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+recordings/
+recordings-test/
+meetings/
+models/
+.env
+/dist/

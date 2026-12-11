@@ -1,0 +1,62 @@
+[project]
+name = "transcriber"
+version = "1.0.0"
+description = "Локальный транскрибатор встреч в реальном времени: PipeWire-захват, faster-whisper, диаризация pyannote, саммари Ollama, вывод в Obsidian"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "faster-whisper>=1.1.0",
+    "ctranslate2>=4.9.1",
+    "av>=11,<14.3",
+    "nvidia-cublas-cu12>=12.8.0; sys_platform == 'linux'",
+    "torch>=2.7.0",
+    "torchaudio>=2.7.0",
+    "silero-vad>=5.1.0",
+    "soundfile>=0.12.1",
+    "pyannote.audio>=4.0,<5",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "pydantic-settings>=2.7.0",
+    "numpy>=2.0.0",
+    "httpx>=0.28.0",
+]
+
+[project.scripts]
+transcriber = "transcriber.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-timeout>=2.3.0",
+    "websockets>=14.0",
+    "ruff>=0.9.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+# torch: на Linux — CUDA 12.8 сборка (Blackwell sm_120, NVIDIA CUDA-стек),
+# на остальных платформах (macOS/Windows) — стандартная сборка с PyPI.
+torch = [{ index = "pytorch-cu128", marker = "sys_platform == 'linux'" }]
+torchaudio = [{ index = "pytorch-cu128", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/transcriber"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers -m 'not gpu and not audio and not network and not ollama and not slow'"
+markers = [
+    "gpu: нужен CUDA GPU (pytest -m gpu)",
+    "audio: нужны аудиоустройства PipeWire (pytest -m audio)",
+    "network: нужен интернет (pytest -m network)",
+    "ollama: нужен запущенный Ollama (pytest -m ollama)",
+    "slow: долгий тест (pytest -m slow)",
+]

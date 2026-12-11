@@ -1,0 +1,1477 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcriber — транскрибатор встреч</title>
+<style>
+  :root {
+    --bg: #10131a; --panel: #171c26; --panel2: #1d2330; --border: #2a3140;
+    --text: #e2e6f0; --muted: #8a93a6; --accent: #4f8cff; --accent-soft: #4f8cff26;
+    --me: #4f8cff; --them: #35b581; --err: #ff5d5d; --warn: #e0a13c;
+    --sp0: #4f8cff; --sp1: #35b581; --sp2: #e0a13c; --sp3: #d268c6;
+    --sp4: #4fd0e0; --sp5: #c96a5d; --sp6: #9d8cff; --sp7: #8fbf4d;
+    --shadow: 0 8px 24px #0007;
+    --radius: 12px;
+  }
+  body.light {
+    --bg: #f2f4f9; --panel: #ffffff; --panel2: #eef1f7; --border: #d9dee9;
+    --text: #23283a; --muted: #697089; --accent: #3567d9; --accent-soft: #3567d91a;
+    --me: #3567d9; --them: #1d8a5f; --err: #d43c3c; --warn: #b07614;
+    --sp0: #3567d9; --sp1: #1d8a5f; --sp2: #a86708; --sp3: #b34a9d;
+    --sp4: #0f8ea0; --sp5: #b04f42; --sp6: #7160d9; --sp7: #5c8a26;
+    --shadow: 0 8px 24px #00000014;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel);
+  }
+  h1 { font-size: 17px; margin: 0 8px 0 0; font-weight: 700; letter-spacing: .01em; }
+  #status { color: var(--muted); font-size: 13px; margin-right: auto; }
+  #status .dot {
+    display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    background: var(--muted); margin-right: 6px; vertical-align: baseline;
+    transition: background .3s;
+  }
+  #status.on .dot { background: var(--them); animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); }
+    50% { box-shadow: 0 0 0 6px var(--accent-soft); }
+  }
+  button {
+    background: var(--accent); color: #fff; border: 0; border-radius: 9px;
+    padding: 8px 16px; font-size: 14px; cursor: pointer;
+    transition: background .15s, transform .05s, opacity .15s;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.08); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
+  button.ghost {
+    background: none; color: var(--muted); border: 1px solid transparent;
+    padding: 7px 11px; font-size: 13px;
+  }
+  button.ghost:hover { color: var(--text); background: var(--panel2); }
+  button.active-view { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-soft); }
+  button.active-view:disabled { opacity: 1; }
+  label.toggle {
+    display: flex; align-items: center; gap: 6px; color: var(--muted);
+    font-size: 13px; cursor: pointer; user-select: none;
+  }
+  input[type="text"], input[type="number"], select {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; width: 100%;
+  }
+  input:focus, select:focus { outline: 1px solid var(--accent); outline-offset: 0; }
+
+  #live-banner {
+    display: flex; align-items: center; gap: 12px; padding: 7px 16px;
+    background: color-mix(in srgb, var(--them) 14%, var(--panel));
+    border-bottom: 1px solid var(--border); color: var(--them); font-size: 14px;
+  }
+  #live-banner[hidden] { display: none; }
+  #view-toggle {
+    display: flex; align-items: center; gap: 8px; padding: 7px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    color: var(--muted); font-size: 13px; flex-wrap: wrap;
+  }
+  #view-toggle[hidden] { display: none; }
+
+  #import-status {
+    display: flex; align-items: center; gap: 10px; padding: 6px 16px;
+    background: var(--panel2); border-bottom: 1px solid var(--border);
+    color: var(--muted); font-size: 13px;
+  }
+  #import-status[hidden] { display: none; }
+  #import-status .spinner {
+    width: 13px; height: 13px; border-radius: 50%; flex: none;
+    border: 2px solid var(--accent-soft); border-top-color: var(--accent);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #import-status.err { color: var(--err); }
+  #import-status .msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #import-abort { flex: none; margin-left: auto; font-size: 12px; padding: 2px 10px; }
+
+  .layout { flex: 1; display: grid; grid-template-columns: 270px 1fr; min-height: 0; }
+  aside {
+    background: var(--panel); border-right: 1px solid var(--border);
+    overflow-y: auto; padding: 10px 8px 16px;
+  }
+  .side-head {
+    color: var(--muted); font-size: 11px; text-transform: uppercase;
+    letter-spacing: .08em; padding: 4px 10px 8px; font-weight: 600;
+  }
+  .sp { cursor: default; }
+  .sp.renamable { cursor: pointer; border-bottom: 1px dashed transparent; }
+  .sp.renamable:hover { border-bottom-color: var(--accent); }
+
+  .sess {
+    position: relative;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+    width: 100%; border: 0; border-left: 2px solid transparent;
+    color: var(--text); padding: 8px 108px 8px 10px; border-radius: 9px; cursor: pointer;
+    text-align: left; font-size: 13px; transition: background .12s;
+  }
+  .sess:hover { background: var(--panel2); }
+  .sess.active { background: var(--panel2); border-left-color: var(--accent); }
+  .sess-date { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sess.live .sess-date::after {
+    content: "· запись"; color: var(--them); font-weight: 400; margin-left: 6px;
+  }
+  .sess-meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .sess-del, .sess-diar, .sess-restore {
+    position: absolute; top: 6px; height: 24px; padding: 0;
+    border-radius: 6px; background: none; color: var(--muted); font-size: 13px;
+    font-weight: 600; line-height: 22px; letter-spacing: 0; opacity: 0;
+    transition: opacity .12s;
+  }
+  .sess-del { right: 6px; width: 24px; font-size: 16px; line-height: 20px; }
+  .sess-diar { right: 34px; font-size: 10px; line-height: 22px; width: 40px; }
+  .sess:hover .sess-del, .sess:focus-within .sess-del,
+  .sess:hover .sess-diar, .sess:focus-within .sess-diar { opacity: 1; }
+  .sess-diar:hover, .sess-diar.busy { background: var(--accent-soft); color: var(--accent); }
+  .sess-diar.busy { cursor: default; animation: spin 2s linear infinite; }
+  .sess-del:hover { background: color-mix(in srgb, var(--err) 15%, var(--panel)); color: var(--err); }
+  @media (hover: none) { .sess-del, .sess-diar { opacity: 1; } }
+  .sess-empty { color: var(--muted); font-size: 13px; padding: 6px 10px; }
+  .trash-head {
+    display: flex; align-items: center; justify-content: space-between;
+    color: var(--muted); font-size: 11px; text-transform: uppercase;
+    letter-spacing: .08em; padding: 12px 10px 6px; margin-top: 8px;
+    border-top: 1px solid var(--border); font-weight: 600;
+  }
+  .trash-clear {
+    background: none; color: var(--muted); font-size: 12px;
+    padding: 2px 8px; text-transform: none; letter-spacing: 0;
+  }
+  .trash-clear:hover { color: var(--err); background: color-mix(in srgb, var(--err) 12%, var(--panel)); }
+  .sess.trashed { cursor: default; opacity: .8; }
+  .sess.trashed:hover { background: none; }
+  .sess-restore { right: 6px; }
+  .sess-restore:hover { background: color-mix(in srgb, var(--them) 14%, var(--panel)); color: var(--them); }
+  .sess.trashed:hover .sess-restore { opacity: 1; }
+
+  /* Основная область: две колонки с перетаскиваемой перегородкой. */
+  main { min-height: 0; overflow-y: auto; padding: 14px 16px 16px;
+    display: grid; gap: 0 0;
+    grid-template-columns: var(--split-me, 1fr) 10px var(--split-them, 1fr); }
+  #split { display: contents; }
+  .col {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    display: flex; flex-direction: column; min-height: 0; height: 100%;
+    overflow: hidden;
+  }
+  .col h2 {
+    margin: 0; padding: 11px 16px; font-size: 13px; font-weight: 600;
+    color: var(--muted); border-bottom: 1px solid var(--border);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .col h2 b { color: var(--muted); }
+  .col.me h2 b { color: var(--me); }
+  .col.them h2 b { color: var(--them); }
+  .feed { padding: 12px 16px; overflow-y: auto; flex: 1; }
+  .utt {
+    margin-bottom: 10px; padding: 7px 10px 8px 12px; border-radius: 9px;
+    border-left: 3px solid var(--sp, var(--muted)); background: var(--panel2);
+    animation: utt-in .18s ease-out;
+    overflow-wrap: anywhere;
+  }
+  @keyframes utt-in {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: none; }
+  }
+  .utt .t { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 8px; }
+  .utt .sp { color: var(--sp, var(--text)); font-weight: 600; margin-right: 7px; font-size: 13px; }
+  .utt .x { overflow-wrap: anywhere; }
+
+  #gutter {
+    align-self: stretch; cursor: col-resize; border-radius: 2px;
+    background: transparent; touch-action: none;
+  }
+  #gutter:hover, #gutter.drag { background: var(--accent-soft); }
+  #gutter::after {
+    content: ""; position: sticky; top: 50%; display: block; margin: 0 auto;
+    width: 3px; height: 34px; border-radius: 2px; background: var(--border);
+  }
+  #gutter:hover::after, #gutter.drag::after { background: var(--accent); }
+
+  #sum-view {
+    grid-column: 1 / -1; overflow-y: auto; padding: 2px;
+  }
+  #sum-view[hidden] { display: none; }
+  #sum-view .sum-text {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px 22px; white-space: pre-wrap;
+    font-size: 14px; overflow-wrap: anywhere;
+  }
+  #sum-view .sum-meta { color: var(--muted); font-size: 12px; margin: 0 4px 8px; }
+
+  #toast {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 10px 18px; font-size: 14px;
+    display: none; max-width: 80%; box-shadow: var(--shadow); z-index: 60;
+  }
+  #toast.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--border)); }
+
+  dialog {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--panel); color: var(--text); padding: 0;
+    width: min(520px, 92vw); box-shadow: var(--shadow);
+  }
+  dialog::backdrop { background: #0009; }
+  .dlg-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; border-bottom: 1px solid var(--border); font-weight: 600;
+  }
+  .dlg-head .x { background: none; color: var(--muted); padding: 2px 8px; font-size: 16px; }
+  .dlg-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+  .dlg-body label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 0 18px 16px; }
+  .dlg-hint { color: var(--muted); font-size: 12px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  #terms-dialog { width: min(720px, 92vw); min-width: 480px; min-height: 320px; max-width: 96vw; max-height: 90vh; resize: both; overflow: auto; }
+  #terms-dialog .dlg-body { overflow-y: auto; }
+  #merge-dialog { width: min(520px, 92vw); }
+  #merge-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--border, #ccc3); border-radius: 8px; padding: 8px 10px; }
+  .merge-day { color: var(--muted); font-size: 12px; margin: 6px 0 3px; }
+  .merge-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; color: var(--text, inherit); font-size: 13px; cursor: pointer; }
+  .merge-row input { accent-color: var(--accent, #555); }
+  .merge-chip { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border, #ccc3); border-radius: 6px; padding: 1px 6px; font-size: 12px; }
+  .merge-chip button { border: none; background: none; cursor: pointer; padding: 0 2px; font-size: 10px; color: var(--muted); }
+  .merge-chip button:disabled { opacity: 0.3; cursor: default; }
+  .term-row { display: grid; grid-template-columns: 1fr 14px 1fr 1fr 30px; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .term-arrow { color: var(--muted); text-align: center; }
+  #terms-rows { padding-right: 2px; }
+  #terms-submit.saved { background: var(--them); }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { max-height: 150px; border-right: 0; border-bottom: 1px solid var(--border); }
+    main { grid-template-columns: 1fr; padding: 12px; gap: 12px; }
+    #gutter { display: none; }
+    .col { height: auto; min-height: 40vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Transcriber</h1>
+  <span id="status"><span class="dot"></span><span id="status-text">не запущено</span></span>
+  <button id="btn-import" class="ghost" title="Импорт внешней записи: конвертация, расшифровка, саммари, заметка">Импорт</button>
+  <button id="btn-merge" class="ghost" title="Склейка кусков одной встречи">📎 Склейка</button>
+  <button id="btn-summary" class="ghost" title="Саммари встречи через локальную Ollama">Саммари</button>
+  <button id="btn-terms" class="ghost" title="Словарь терминов: исправление ошибок распознавания">Термины</button>
+  <button id="btn-settings" class="ghost" title="Язык распознавания, модель, пути">Настройки</button>
+  <button id="btn-theme" class="ghost" title="Светлая/тёмная тема">◐</button>
+  <button id="btn-start">Начать запись</button>
+  <button id="btn-stop" class="secondary" disabled>Остановить</button>
+  <label class="toggle"><input type="checkbox" id="subtitles" checked> Субтитры</label>
+</header>
+
+<div id="live-banner" hidden>
+  <span>Идёт запись</span>
+  <button id="btn-live" class="secondary">Открыть живой лог</button>
+</div>
+
+<div id="view-toggle" hidden>
+  <span>Транскрипт:</span>
+  <button id="btn-live-view" class="secondary">Живой</button>
+  <button id="btn-diar-view" class="secondary">Диаризация</button>
+  <button id="btn-sum-view" class="secondary">Саммари</button>
+  <button id="btn-note" class="secondary" title="Заметка (саммари + транскрипт) в vault Obsidian">Заметка</button>
+</div>
+
+<div id="import-status" hidden>
+  <span class="spinner" id="import-spinner"></span>
+  <span class="msg" id="import-msg"></span>
+  <button id="import-abort" class="ghost" hidden
+          title="Остановить этапы импорта и удалить созданные файлы">Отменить</button>
+</div>
+
+<div class="layout">
+  <aside>
+    <div class="side-head">Записи</div>
+    <div id="sessions"></div>
+    <div id="trash" hidden></div>
+  </aside>
+  <main id="main">
+    <div id="split">
+      <section class="col me" id="col-me">
+        <h2><b>Я</b> — микрофон</h2>
+        <div class="feed" id="feed-me"></div>
+      </section>
+      <div id="gutter" title="Изменить ширину колонок"></div>
+      <section class="col them" id="col-them">
+        <h2><b>Собеседники</b> — системный звук</h2>
+        <div class="feed" id="feed-them"></div>
+      </section>
+    </div>
+    <section id="sum-view" hidden>
+      <div class="sum-meta" id="sum-meta"></div>
+      <div class="sum-text" id="sum-text"></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="import-dialog">
+  <div class="dlg-head"><span>Импорт внешней записи</span><button class="x" id="import-close" aria-label="Закрыть">✕</button></div>
+  <form class="dlg-body" id="import-form">
+    <div>
+      <label for="import-path">Файл записи или каталог с частями (webm/mp4/m4a/mp3/ogg/wav)</label>
+      <input type="text" id="import-path" placeholder="например, ~/meetings/Запись встречи 01.12.2026" autocomplete="off">
+    </div>
+    <div class="dlg-hint">
+      Каталог — одна встреча, файлы внутри — части по порядку имён. После конвертации
+      запустите расшифровку кнопкой «Расшифровать» в списке записей, затем
+      саммари и заметку в vault Obsidian.
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="secondary" id="import-cancel">Отмена</button>
+      <button type="submit" id="import-submit">Импортировать</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="merge-dialog">
+  <div class="dlg-head"><span>Склейка записей одной встречи</span><button class="x" id="merge-close" aria-label="Закрыть">✕</button></div>
+  <div class="dlg-body" id="merge-form">
+    <div class="dlg-hint">
+      Отметьте куски одной встречи (записи с перезарядкой из-за смены устройства
+      или мьюта). Записи показаны как в панели слева — новые сверху. Склеиваются
+      они в хронологическом порядке (раннее → позднее), порядок можно изменить
+      стрелками внизу. Исходные записи перемещаются в корзину (восстановимо).
+      После склейки запустите расшифровку записи.
+    </div>
+    <div id="merge-list"></div>
+    <div id="merge-order" class="dlg-hint" hidden></div>
+    <div class="dlg-foot">
+      <button type="button" class="secondary" id="merge-cancel">Отмена</button>
+      <button type="button" id="merge-submit">Склеить</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="terms-dialog">
+  <div class="dlg-head"><span>Словарь терминов</span><button class="x" id="terms-close" aria-label="Закрыть">✕</button></div>
+  <form class="dlg-body" id="terms-form">
+    <div class="dlg-hint">
+      «Как услышал → как правильно». Замена кириллицей правит основу с любым
+      окончанием («подгресс» → «постгрес» исправит и «подгрессом»). Замена
+      латиницей — точная замена целого слова, формы склонений вносятся
+      отдельными строками. Примечание — необязательная подсказка для саммари
+      («компания-заказчик», «центр обработки данных»). Запись без замены
+      (ЦОД → ЦОД, только примечание) работает как чистый глоссарий. В промпт
+      Whisper идут только правильные названия. Файл: recordings/terms.json.
+    </div>
+    <div id="terms-rows"></div>
+    <button type="button" class="secondary" id="terms-add" style="align-self: flex-start;">+ Добавить</button>
+    <div class="dlg-foot">
+      <button type="button" class="secondary" id="terms-cancel">Отмена</button>
+      <button type="submit" id="terms-submit">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings-dialog">
+  <div class="dlg-head"><span>Настройки</span><button class="x" id="settings-close" aria-label="Закрыть">✕</button></div>
+  <form class="dlg-body" id="settings-form">
+    <div class="row2">
+      <div>
+        <label for="set-language">Язык распознавания</label>
+        <select id="set-language">
+          <option value="ru">ru — русский</option>
+          <option value="en">en — английский</option>
+          <option value="auto">auto — определять автоматически</option>
+        </select>
+      </div>
+      <div>
+        <label for="set-model">Модель Whisper</label>
+        <select id="set-model">
+          <option value="large-v3">large-v3 (точность)</option>
+          <option value="large-v3-turbo">large-v3-turbo (скорость)</option>
+        </select>
+      </div>
+    </div>
+    <div>
+      <label for="set-vault">Каталог vault Obsidian</label>
+      <input type="text" id="set-vault" autocomplete="off">
+    </div>
+    <div>
+      <label for="set-dir">Каталог записей (только чтение)</label>
+      <input type="text" id="set-dir" disabled>
+    </div>
+    <div class="dlg-hint">Модель Whisper применится после остановки текущей записи; остальное — сразу.</div>
+    <div class="dlg-foot">
+      <button type="button" class="secondary" id="settings-cancel">Отмена</button>
+      <button type="submit" id="settings-submit">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let ws = null, wsRetry = null;
+// view: "live" — текущая сессия сервера, либо id сохранённой записи;
+// viewKind — какой транскрипт показываем: живой или диаризацию.
+const state = {
+  view: null, viewKind: null, runningId: null, lastLiveId: null,
+  speakers: { diar: {} },
+};
+let sessions = [];
+let trashed = [];
+// Статусы диаризации и саммари между обновлениями списка: id → "running" | "error".
+const summaryJobs = {};
+const diarJobs = {};
+
+function toast(msg, isErr = false, ms = 4000) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = isErr ? "err" : "";
+  el.style.display = "block";
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = "none"; }, ms);
+}
+
+function fmtTime(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+const escBox = document.createElement("div");
+function esc(text) {
+  escBox.textContent = text;
+  return escBox.innerHTML;
+}
+
+function displaySpeaker(name) {
+  if (name === "Я") return "Я";
+  if (name.startsWith("SPEAKER_")) {
+    return `Собеседник ${parseInt(name.slice(-2), 10) + 1}`;
+  }
+  return name;
+}
+
+// Стабильный цвет по метке спикера: SPEAKER_NN → палитра по номеру,
+// прочие имена (Собеседник, Я) — фиксированные переменные.
+function speakerVar(name) {
+  if (name === "Я") return "var(--me)";
+  if (name.startsWith("SPEAKER_")) {
+    const n = parseInt(name.slice(-2), 10) || 0;
+    return `var(--sp${n % 8})`;
+  }
+  return "var(--them)";
+}
+
+// Переименование спикеров: карта из {id}_speakers.json для вида диаризации,
+// применяется к отображению; цвет остаётся по исходной метке.
+function speakerName(label) {
+  if (state.viewKind === "diar") {
+    const map = state.speakers[state.viewKind];
+    if (map && map[label]) return map[label];
+  }
+  return displaySpeaker(label);
+}
+
+function speakerRenamable() {
+  return state.viewKind === "diar";
+}
+
+function addUtterance(u) {
+  const feed = u.speaker === "Я" ? $("feed-me") : $("feed-them");
+  if (!feed) return;
+  const el = document.createElement("div");
+  el.className = "utt";
+  const color = speakerVar(u.speaker);
+  el.style.setProperty("--sp", color);
+  el.innerHTML =
+    `<span class="t">${fmtTime(u.start)}</span>` +
+    `<b class="sp">${esc(speakerName(u.speaker))}</b>` +
+    `<span class="x">${esc(u.text)}</span>`;
+  // Реплики приходят не по порядку (каналы обрабатываются независимо) — вставляем по времени.
+  const next = [...feed.children].find((child) => {
+    const t = parseFloat(child.querySelector(".t").dataset.start || "0");
+    return t > u.start;
+  });
+  el.querySelector(".t").dataset.start = u.start;
+  feed.insertBefore(el, next || null);
+  feed.scrollTop = feed.scrollHeight;
+}
+
+// Полная отрисовка транскрипта при открытии записи. По-репличная вставка
+// через addUtterance даёт O(n²) (линейный поиск места вставки + scrollTop
+// на каждую реплику) — на длинной встрече это тысячи reflow. Здесь сортируем
+// один раз и собираем каждую колонку одним DocumentFragment.
+function renderUtterances(list) {
+  clearFeeds();
+  const frags = {
+    "feed-me": document.createDocumentFragment(),
+    "feed-them": document.createDocumentFragment(),
+  };
+  for (const u of [...list].sort((a, b) => a.start - b.start)) {
+    const frag = frags[u.speaker === "Я" ? "feed-me" : "feed-them"];
+    const el = document.createElement("div");
+    el.className = "utt";
+    el.style.setProperty("--sp", speakerVar(u.speaker));
+    const sp = document.createElement("b");
+    sp.className = "sp";
+    sp.textContent = speakerName(u.speaker);
+    if (speakerRenamable() && u.speaker !== "Я") {
+      sp.title = "Клик — переименовать спикера";
+      sp.classList.add("renamable");
+      sp.onclick = (ev) => {
+        ev.stopPropagation();
+        renameSpeaker(u.speaker);
+      };
+    }
+    el.innerHTML =
+      `<span class="t" data-start="${u.start}">${fmtTime(u.start)}</span>`;
+    el.append(sp, Object.assign(document.createElement("span"), {
+      className: "x", textContent: u.text,
+    }));
+    frag.appendChild(el);
+  }
+  for (const [id, frag] of Object.entries(frags)) {
+    const feed = $(id);
+    feed.appendChild(frag);
+    feed.scrollTop = feed.scrollHeight;
+  }
+}
+
+function clearFeeds() {
+  [$("feed-me"), $("feed-them")].forEach((feed) => { feed.textContent = ""; });
+}
+
+// ---------- список записей ----------
+
+function fmtSessionDate(id) {
+  const m = id.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
+  return m ? `${m[3]}.${m[2]} ${m[4]}:${m[5]}` : id;
+}
+
+function fmtDur(sec) {
+  if (!sec) return "";
+  if (sec < 90) return `${Math.round(sec)} с`;
+  const m = Math.round(sec / 60);
+  return m < 90 ? `${m} мин` : `${Math.floor(m / 60)} ч ${String(m % 60).padStart(2, "0")} мин`;
+}
+
+function plural(n, one, few, many) {
+  const n10 = n % 10, n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return one;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
+  return many;
+}
+
+function renderSessions() {
+  const box = $("sessions");
+  box.textContent = "";
+  if (!sessions.length) {
+    const empty = document.createElement("div");
+    empty.className = "sess-empty";
+    empty.textContent = "Записей пока нет";
+    box.appendChild(empty);
+    return;
+  }
+  for (const s of sessions) {
+    const active = state.view === "live"
+      ? (s.running || s.id === state.lastLiveId)
+      : state.view === s.id;
+    // Элемент-строка — div: внутри лежат кнопки, вложенные button запрещены.
+    const el = document.createElement("div");
+    el.className = "sess" + (s.running ? " live" : "") + (active ? " active" : "");
+    el.dataset.id = s.id;
+    el.setAttribute("role", "button");
+    el.tabIndex = 0;
+    const date = document.createElement("span");
+    date.className = "sess-date";
+    date.textContent = fmtSessionDate(s.id);
+    const meta = document.createElement("span");
+    meta.className = "sess-meta";
+    meta.textContent =
+      `${s.utterances} ${plural(s.utterances, "реплика", "реплики", "реплик")}` +
+      (s.duration_s ? ` · ${fmtDur(s.duration_s)}` : "") +
+      (s.imported ? " · импорт" : "") +
+      (s.diar ? " · Диар ✓" : "") +
+      (diarJobs[s.id] === "running" ? " · Диар…" : diarJobs[s.id] === "error" ? " · Диар ✗" : "") +
+      (s.summary ? " · Саммари ✓" : "") +
+      (summaryJobs[s.id] === "running" ? " · Саммари…" : summaryJobs[s.id] === "error" ? " · Саммари ✗" : "");
+    el.append(date, meta);
+    if (!s.running) {
+      el.append(makeDiarButton(s.id), makeDeleteButton(s.id));
+    }
+    el.onclick = () => openSession(s.id);
+    el.onkeydown = (ev) => {
+      if (ev.target === el && (ev.key === "Enter" || ev.key === " ")) {
+        ev.preventDefault();
+        openSession(s.id);
+      }
+    };
+    box.appendChild(el);
+  }
+}
+
+async function loadSessions() {
+  const [sessResp, trashResp] = await Promise.all([
+    fetch("/api/sessions"),
+    fetch("/api/trash"),
+  ]);
+  if (sessResp.ok) sessions = (await sessResp.json()).sessions;
+  if (trashResp.ok) trashed = (await trashResp.json()).sessions;
+  renderSessions();
+  renderTrash();
+}
+
+let sessTimer = null;
+function scheduleLoadSessions() {
+  if (sessTimer) return;
+  sessTimer = setTimeout(() => { sessTimer = null; loadSessions(); }, 1000);
+}
+
+function makeDeleteButton(id) {
+  const del = document.createElement("button");
+  del.className = "sess-del";
+  del.title = "Удалить запись";
+  del.setAttribute("aria-label", `Удалить запись ${fmtSessionDate(id)}`);
+  del.textContent = "×";
+  del.onclick = (ev) => {
+    ev.stopPropagation();
+    deleteSession(id);
+  };
+  return del;
+}
+
+function makeDiarButton(id) {
+  const btn = document.createElement("button");
+  btn.className = "sess-diar" + (diarJobs[id] === "running" ? " busy" : "");
+  btn.title = "Локальная диаризация pyannote (GPU)";
+  btn.setAttribute("aria-label", `Локальная диаризация записи ${fmtSessionDate(id)}`);
+  btn.textContent = "Диар";
+  btn.onclick = (ev) => {
+    ev.stopPropagation();
+    startDiarize(id);
+  };
+  return btn;
+}
+
+async function startDiarize(id) {
+  if (diarJobs[id] === "running") return;
+  const resp = await api(`/api/sessions/${id}/diarize`);
+  if (!resp) return;
+  diarJobs[id] = "running";
+  toast("Локальная диаризация запущена, прогресс — в списке записей");
+  renderSessions();
+}
+
+// Запуск офлайн-расшифровки (для импортированных записей без транскрипта).
+async function startTranscribe(id) {
+  const resp = await api(`/api/sessions/${id}/transcribe`);
+  if (!resp) return;
+  showImportStatus(`расшифровка записи ${fmtSessionDate(id)} запущена`);
+}
+
+async function renameSpeaker(label) {
+  const current = speakerName(label);
+  const name = prompt(`Имя спикера ${current} (пусто — вернуть метку):`, current);
+  if (name === null) return;  // отмена
+  const source = state.viewKind;
+  const map = { ...(state.speakers[source] || {}) };
+  if (name.trim() && name.trim() !== displaySpeaker(label)) {
+    map[label] = name.trim();
+  } else {
+    delete map[label];
+  }
+  state.speakers[source] = map;
+  const resp = await fetch(`/api/sessions/${state.view}/speakers`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source, map }),
+  });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    toast(data.detail || `Ошибка ${resp.status}`, true);
+    return;
+  }
+  renderUtterances(state.viewUtterances || []);
+  toast("Имена спикеров применятся в саммари и заметке");
+}
+
+function renderTrash() {
+  const box = $("trash");
+  box.textContent = "";
+  if (!trashed.length) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const head = document.createElement("div");
+  head.className = "trash-head";
+  const title = document.createElement("span");
+  title.textContent = `Корзина · ${trashed.length}`;
+  const clear = document.createElement("button");
+  clear.className = "trash-clear";
+  clear.textContent = "Очистить";
+  clear.title = "Удалить безвозвратно";
+  clear.onclick = emptyTrash;
+  head.append(title, clear);
+  box.append(head);
+  for (const s of trashed) {
+    const el = document.createElement("div");
+    el.className = "sess trashed";
+    el.dataset.id = s.id;
+    const date = document.createElement("span");
+    date.className = "sess-date";
+    date.textContent = fmtSessionDate(s.id);
+    const meta = document.createElement("span");
+    meta.className = "sess-meta";
+    meta.textContent =
+      `${s.utterances} ${plural(s.utterances, "реплика", "реплики", "реплик")}` +
+      (s.duration_s ? ` · ${fmtDur(s.duration_s)}` : "");
+    const restore = document.createElement("button");
+    restore.className = "sess-restore";
+    restore.title = "Восстановить";
+    restore.setAttribute("aria-label", `Восстановить запись ${fmtSessionDate(s.id)}`);
+    restore.textContent = "↩";
+    restore.onclick = () => restoreSession(s.id);
+    el.append(date, meta, restore);
+    box.append(el);
+  }
+}
+
+// ---------- переключение просмотра ----------
+
+function showTranscriptView(show) {
+  $("split").style.display = show ? "" : "none";
+  $("sum-view").hidden = show;
+}
+
+async function openLive() {
+  state.view = "live";
+  state.viewKind = "live";
+  showTranscriptView(true);
+  clearFeeds();
+  const resp = await fetch("/api/transcript");
+  if (resp.ok) renderUtterances((await resp.json()).utterances);
+  renderSessions();
+  updateBanner();
+  updateViewToggle();
+}
+
+async function openSession(id, kind = null, _fallback = false) {
+  if (kind === "summary") {
+    const resp = await fetch(`/api/sessions/${id}/summary`);
+    if (!resp.ok) {
+      toast("Саммари не найдено", true);
+      return;
+    }
+    const data = await resp.json();
+    state.view = id;
+    state.viewKind = kind;
+    showTranscriptView(false);
+    $("sum-meta").textContent = data.source ? `источник: ${data.source}` : "";
+    $("sum-text").textContent = data.content || "";
+    renderSessions();
+    updateBanner();
+    updateViewToggle();
+    return;
+  }
+  // Импортированная запись по умолчанию открывается в виде диаризации.
+  const item = sessions.find((s) => s.id === id);
+  if (kind === null) kind = item && item.imported ? "diar" : "live";
+  showTranscriptView(true);
+  const url = kind === "diar"
+    ? `/api/sessions/${id}/diar-transcript`
+    : `/api/sessions/${id}/transcript`;
+  // Карта переименования спикеров для вида диаризации.
+  if (kind === "diar") {
+    const sResp = await fetch(`/api/sessions/${id}/speakers`);
+    state.speakers = sResp.ok ? (await sResp.json()).speakers : {};
+  }
+  const resp = await fetch(url);
+  if (!resp.ok) {
+    if (kind === "diar") {
+      // У импортированной записи после расшифровки есть живой транскрипт.
+      if (!_fallback && item && item.imported) return openSession(id, "live", true);
+      toast("Диаризация ещё не готова — запустите кнопкой «Диар»", true);
+      return;
+    }
+    // Живого транскрипта нет: показываем диаризацию, если она есть.
+    if (!_fallback && item && item.diar) return openSession(id, "diar", true);
+    if (item && item.imported && item.utterances === 0) {
+      const label = fmtSessionDate(id);
+      if (confirm(`Расшифровка ещё не готова — запустить расшифровку записи ${label}?`)) {
+        startTranscribe(id);
+      }
+      return;
+    }
+    toast("Запись не найдена", true);
+    loadSessions();
+    return;
+  }
+  state.view = id;
+  state.viewKind = kind;
+  state.viewUtterances = (await resp.json()).utterances;
+  renderUtterances(state.viewUtterances);
+  renderSessions();
+  updateBanner();
+  updateViewToggle();
+}
+
+function updateBanner() {
+  $("live-banner").hidden = !(state.runningId && state.view !== "live");
+}
+
+function updateViewToggle() {
+  // Переключатель виден, когда у записи есть диаризация или саммари.
+  const item = sessions.find((s) => s.id === state.view);
+  const available = Boolean(item && (item.summary || item.diar));
+  $("view-toggle").hidden = !available;
+  if (!available) return;
+  $("btn-live-view").disabled = state.viewKind === "live";
+  $("btn-diar-view").disabled = state.viewKind === "diar" || !item.diar;
+  $("btn-sum-view").disabled = state.viewKind === "summary" || !item.summary;
+  $("btn-note").disabled = !item.summary;
+  for (const [btn, kind] of [
+    ["btn-live-view", "live"],
+    ["btn-diar-view", "diar"], ["btn-sum-view", "summary"],
+  ]) {
+    $(btn).classList.toggle("active-view", state.viewKind === kind);
+  }
+}
+
+async function deleteSession(id) {
+  const label = fmtSessionDate(id);
+  if (!confirm(`Удалить запись ${label}? Переместится в корзину.`)) return;
+  const resp = await fetch(`/api/sessions/${id}`, { method: "DELETE" });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    toast(data.detail || `Ошибка ${resp.status}`, true);
+    return;
+  }
+  toast(`Запись ${label} перемещена в корзину`);
+  // Если смотрели удалённую запись — переключаемся на живой лог или последнюю оставшуюся.
+  if (state.view === id) {
+    state.view = null;
+    clearFeeds();
+  }
+  await loadSessions();
+  if (state.view !== null) return;
+  if (state.runningId) await openLive();
+  else if (sessions.length) await openSession(sessions[0].id);
+  else updateBanner();
+}
+
+async function restoreSession(id) {
+  const resp = await fetch(`/api/sessions/${id}/restore`, { method: "POST" });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    toast(data.detail || `Ошибка ${resp.status}`, true);
+    return;
+  }
+  toast(`Запись ${fmtSessionDate(id)} восстановлена`);
+  await loadSessions();
+}
+
+async function emptyTrash() {
+  const n = trashed.length;
+  if (!n) return;
+  const label = `${n} ${plural(n, "запись", "записи", "записей")}`;
+  if (!confirm(`Очистить корзину? ${label} будут удалены безвозвратно.`)) return;
+  const resp = await fetch("/api/trash", { method: "DELETE" });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    toast(data.detail || `Ошибка ${resp.status}`, true);
+    return;
+  }
+  toast("Корзина очищена");
+  await loadSessions();
+}
+
+// ---------- импорт ----------
+
+let importJobId = null;
+
+function showImportStatus(message, isErr = false, spinning = true) {
+  $("import-status").hidden = false;
+  $("import-status").className = isErr ? "err" : "";
+  $("import-msg").textContent = message;
+  $("import-spinner").style.display = spinning ? "" : "none";
+}
+
+function hideImportStatus() {
+  $("import-status").hidden = true;
+}
+
+$("btn-import").onclick = () => {
+  $("import-path").value = "";
+  $("import-dialog").showModal();
+  $("import-path").focus();
+};
+
+// ---------- Склейка кусков одной встречи ----------
+
+const mergeState = { ids: [], sessions: [] };
+
+$("btn-merge").onclick = async () => {
+  const resp = await fetch("/api/sessions");
+  if (!resp.ok) {
+    toast("Не удалось получить список записей", true);
+    return;
+  }
+  const data = await resp.json();
+  // Склеивать можно только живые записи с обоими каналами.
+  mergeState.sessions = data.sessions.filter((s) => s.mergeable);
+  mergeState.ids = [];  // свежий диалог: прошлый выбор не тянем
+  if (mergeState.sessions.length < 2) {
+    toast("Для склейки нужно минимум две живые записи (у импорта нет mic-канала)", true);
+    return;
+  }
+  renderMergeList();
+  $("merge-dialog").showModal();
+};
+
+// Время из id: 20261209-160234-... → 16:02
+function fmtIdTime(id) {
+  return `${id.slice(9, 11)}:${id.slice(11, 13)}`;
+}
+
+function renderMergeList() {
+  const list = $("merge-list");
+  list.innerHTML = "";
+  // Группировка по дате из id (20261211-...); порядок как в панели слева:
+  // новые даты сверху, внутри даты записи тоже сверху новые.
+  const dates = [...new Set(mergeState.sessions.map((s) => s.id.slice(0, 10)))];
+  for (const date of dates) {
+    const day = document.createElement("div");
+    day.className = "merge-day";
+    day.textContent = fmtDate(date);
+    list.appendChild(day);
+    const daySessions = mergeState.sessions.filter((x) => x.id.startsWith(date));
+    for (const s of daySessions) {
+      const row = document.createElement("label");
+      row.className = "merge-row";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = mergeState.ids.includes(s.id);
+      cb.onchange = () => {
+        if (cb.checked) {
+          // Вставка по хронологии: порядок склейки по умолчанию —
+          // от раннего к позднему, независимо от порядка отображения.
+          const before = mergeState.sessions
+            .filter((x) => mergeState.ids.includes(x.id) && x.id < s.id)
+            .length;
+          mergeState.ids.splice(before, 0, s.id);
+        } else {
+          mergeState.ids = mergeState.ids.filter((id) => id !== s.id);
+        }
+        renderMergeOrder();
+      };
+      const name = document.createElement("span");
+      name.textContent =
+        `${fmtIdTime(s.id)} · ${Math.round(s.duration_s / 60)} мин · ${s.utterances} реплик`;
+      row.append(cb, name);
+      list.appendChild(row);
+    }
+  }
+  renderMergeOrder();
+}
+
+function fmtDate(yyyymmdd) {
+  return `${yyyymmdd.slice(6, 8)}.${yyyymmdd.slice(4, 6)}.${yyyymmdd.slice(0, 4)}`;
+}
+
+function renderMergeOrder() {
+  const box = $("merge-order");
+  box.hidden = mergeState.ids.length < 2;
+  box.innerHTML = "Порядок склейки (по умолчанию хронологический): ";
+  mergeState.ids.forEach((id, i) => {
+    const chip = document.createElement("span");
+    chip.className = "merge-chip";
+    chip.textContent = fmtIdTime(id);
+    const up = document.createElement("button");
+    up.type = "button";
+    up.textContent = "▲";
+    up.title = "раньше";
+    up.disabled = i === 0;
+    up.onclick = () => {
+      [mergeState.ids[i - 1], mergeState.ids[i]] = [mergeState.ids[i], mergeState.ids[i - 1]];
+      renderMergeOrder();
+    };
+    const down = document.createElement("button");
+    down.type = "button";
+    down.textContent = "▼";
+    down.title = "позже";
+    down.disabled = i === mergeState.ids.length - 1;
+    down.onclick = () => {
+      [mergeState.ids[i], mergeState.ids[i + 1]] = [mergeState.ids[i + 1], mergeState.ids[i]];
+      renderMergeOrder();
+    };
+    chip.append(" ", up, " ", down);
+    box.appendChild(chip);
+    if (i < mergeState.ids.length - 1) box.append(" → ");
+  });
+  $("merge-submit").disabled = mergeState.ids.length < 2;
+}
+
+$("merge-close").onclick = () => $("merge-dialog").close();
+$("merge-cancel").onclick = () => $("merge-dialog").close();
+$("merge-submit").onclick = async () => {
+  // Только id из актуального списка: протухший выбор не отправляем.
+  const ids = mergeState.ids.filter((id) => mergeState.sessions.some((s) => s.id === id));
+  if (ids.length < 2) return;
+  if (
+    !confirm(
+      `Склеить ${ids.length} записи в одну встречу?\n\n` +
+        `Порядок: ${ids.map((id) => fmtIdTime(id)).join(" → ")}.\n` +
+        "Исходные записи будут перемещены в корзину (восстановимо). " +
+        "Склеенная запись откроется после завершения."
+    )
+  ) {
+    return;
+  }
+  $("merge-submit").disabled = true;
+  try {
+    const resp = await fetch("/api/sessions/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      toast(data.detail || `Ошибка ${resp.status}`, true, 8000);
+      return;
+    }
+    $("merge-dialog").close();
+    toast(`Склейка готова: ${fmtSessionDate(data.session_id)} — запустите расшифровку`);
+    await loadSessions();
+    openSession(data.session_id, "live");
+  } finally {
+    $("merge-submit").disabled = false;
+  }
+};
+$("import-close").onclick = () => $("import-dialog").close();
+$("import-cancel").onclick = () => $("import-dialog").close();
+$("import-abort").onclick = async () => {
+  const btn = $("import-abort");
+  if (!importJobId || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const resp = await fetch(`/api/import/${importJobId}/cancel`, { method: "POST" });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      toast(data.detail || `Ошибка ${resp.status}`, true);
+      btn.disabled = false;
+      return;
+    }
+    showImportStatus("отмена импорта: остановка этапов, удаление файлов");
+  } catch {
+    btn.disabled = false;
+  }
+};
+$("import-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const path = $("import-path").value.trim();
+  if (!path) return;
+  $("import-submit").disabled = true;
+  try {
+    const resp = await fetch("/api/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      toast(data.detail || `Ошибка ${resp.status}`, true);
+      return;
+    }
+    const data = await resp.json();
+    importJobId = data.job_id;
+    $("import-abort").hidden = false;
+    $("import-abort").disabled = false;
+    showImportStatus("импорт запущен: " + path);
+    $("import-dialog").close();
+  } finally {
+    $("import-submit").disabled = false;
+  }
+};
+
+// ---------- заметка и настройки ----------
+
+async function createNote() {
+  const sid = state.view === "live" ? state.liveSessionId : state.view;
+  if (!sid) {
+    toast("Нет записи для заметки", true);
+    return;
+  }
+  const resp = await api(`/api/sessions/${sid}/note`);
+  if (!resp) return;
+  toast(`Заметка записана в vault: ${resp.path}`);
+}
+
+function openSettingsDialog() {
+  fetch("/api/settings")
+    .then((r) => (r.ok ? r.json() : Promise.reject("не удалось загрузить")))
+    .then((st) => {
+      $("set-language").value = st.language || "ru";
+      $("set-model").value = st.model || "large-v3";
+      $("set-vault").value = st.vault_dir || "";
+      $("set-dir").value = st.recordings_dir || "";
+      $("settings-dialog").showModal();
+    })
+    .catch(() => toast("Настройки недоступны", true));
+}
+
+$("btn-settings").onclick = openSettingsDialog;
+$("settings-close").onclick = () => $("settings-dialog").close();
+$("settings-cancel").onclick = () => $("settings-dialog").close();
+$("settings-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const payload = {
+    language: $("set-language").value,
+    model: $("set-model").value,
+    vault_dir: $("set-vault").value.trim(),
+  };
+  const resp = await fetch("/api/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    toast(data.detail || `Ошибка ${resp.status}`, true);
+    return;
+  }
+  $("settings-dialog").close();
+  toast("Настройки сохранены");
+};
+
+// ---------- словарь терминов ----------
+
+function termRow(wrong = "", right = "", note = "") {
+  const row = document.createElement("div");
+  row.className = "term-row";
+  const w = document.createElement("input");
+  w.type = "text";
+  w.value = wrong;
+  w.placeholder = "как услышал";
+  w.autocomplete = "off";
+  const arrow = document.createElement("span");
+  arrow.className = "term-arrow";
+  arrow.textContent = "→";
+  const r = document.createElement("input");
+  r.type = "text";
+  r.value = right;
+  r.placeholder = "как правильно";
+  r.autocomplete = "off";
+  const n = document.createElement("input");
+  n.type = "text";
+  n.value = note;
+  n.placeholder = "примечание для саммари";
+  n.autocomplete = "off";
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "secondary";
+  del.title = "Убрать правило";
+  del.textContent = "×";
+  del.onclick = () => row.remove();
+  row.append(w, arrow, r, n, del);
+  return row;
+}
+
+async function openTermsDialog() {
+  const resp = await fetch("/api/terms");
+  if (!resp.ok) {
+    toast("Словарь недоступен", true);
+    return;
+  }
+  const data = await resp.json();
+  const entries = data.terms || [];
+  const rows = $("terms-rows");
+  rows.textContent = "";
+  const list = entries.length ? entries : [{}];
+  for (const { wrong, right, note } of list) {
+    rows.appendChild(termRow(wrong || "", right || "", note || ""));
+  }
+  $("terms-dialog").showModal();
+}
+
+$("btn-terms").onclick = openTermsDialog;
+$("terms-add").onclick = () => $("terms-rows").appendChild(termRow());
+$("terms-close").onclick = () => $("terms-dialog").close();
+$("terms-cancel").onclick = () => $("terms-dialog").close();
+$("terms-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const btn = $("terms-submit");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "Сохранение…";
+  try {
+    const terms = [];
+    for (const row of $("terms-rows").querySelectorAll(".term-row")) {
+      const [w, r, n] = row.querySelectorAll("input");
+      if (!w.value.trim() || !r.value.trim()) continue;
+      const entry = { wrong: w.value.trim(), right: r.value.trim() };
+      if (n.value.trim()) entry.note = n.value.trim();
+      terms.push(entry);
+    }
+    const resp = await fetch("/api/terms", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ terms }),
+    });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      toast(data.detail || `Ошибка ${resp.status}`, true);
+      return;
+    }
+    // Подтверждение на кнопке видно до закрытия окна.
+    btn.textContent = "Сохранено ✓";
+    btn.classList.add("saved");
+    toast("Словарь сохранён — применится к следующему саммари");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    $("terms-dialog").close();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Сохранить";
+    btn.classList.remove("saved");
+  }
+};
+
+// ---------- тема ----------
+
+function applyTheme(theme) {
+  document.body.classList.toggle("light", theme === "light");
+  localStorage.setItem("theme", theme);
+}
+applyTheme(localStorage.getItem("theme") || "dark");
+$("btn-theme").onclick = () => {
+  applyTheme(document.body.classList.contains("light") ? "dark" : "light");
+};
+
+// ---------- ширина колонок ----------
+
+function setSplit(meRatio) {
+  const ratio = Math.min(0.8, Math.max(0.2, meRatio));
+  document.documentElement.style.setProperty("--split-me", `${ratio}fr`);
+  document.documentElement.style.setProperty("--split-them", `${1 - ratio}fr`);
+  localStorage.setItem("splitRatio", String(ratio));
+}
+setSplit(parseFloat(localStorage.getItem("splitRatio") || "0.5"));
+
+const gutter = $("gutter");
+gutter.addEventListener("pointerdown", (ev) => {
+  gutter.setPointerCapture(ev.pointerId);
+  gutter.classList.add("drag");
+});
+gutter.addEventListener("pointermove", (ev) => {
+  if (!gutter.classList.contains("drag")) return;
+  const rect = $("main").getBoundingClientRect();
+  const ratio = (ev.clientX - rect.left) / rect.width;
+  setSplit(ratio);
+});
+gutter.addEventListener("pointerup", (ev) => {
+  gutter.classList.remove("drag");
+  gutter.releasePointerCapture(ev.pointerId);
+});
+gutter.addEventListener("pointercancel", () => gutter.classList.remove("drag"));
+
+// ---------- статус и WebSocket ----------
+
+async function refreshStatus() {
+  const resp = await fetch("/api/status");
+  if (resp.ok) setStatus(await resp.json());
+}
+
+function setStatus(st) {
+  state.runningId = st.running ? st.session_id : null;
+  state.liveSessionId = st.session_id;
+  if (st.targets) showCaptureSources(st.targets);
+  $("status").className = st.running ? "on" : "";
+  const mins = fmtTime(st.elapsed_s || 0);
+  const sources = state.sources ? ` · mic: ${state.sources.mic}, монитор: ${state.sources.monitor}` : "";
+  $("status-text").textContent = st.running
+    ? `идёт запись · ${mins} · реплик: ${st.utterances}${sources}`
+    : `не запущено · последняя сессия: ${st.utterances} реплик`;
+  $("btn-start").disabled = st.running;
+  $("btn-stop").disabled = !st.running;
+  $("btn-summary").disabled = false;
+  updateBanner();
+}
+
+function showCaptureSources(targets) {
+  if (!targets) return;
+  // Короткие имена: alsa_input.pci-...analog-stereo → analog-stereo
+  const short = (name) => name.split(".").pop();
+  state.sources = { mic: short(targets.mic), monitor: short(targets.monitor) };
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  ws = new WebSocket(`${proto}//${location.host}/ws`);
+  ws.onmessage = (msg) => {
+    const event = JSON.parse(msg.data);
+    if (event.type === "started") {
+      // Новая запись: переключаемся на живой лог, старые реплики не смешиваем.
+      state.view = "live";
+      state.lastLiveId = event.session_id;
+      state.runningId = event.session_id;
+      showCaptureSources(event.targets);
+      clearFeeds();
+      refreshStatus();
+    } else if (event.type === "utterance") {
+      // Живой лог или открытая по id идущая встреча (кнопка «живой» в списке).
+      if (state.view === "live" || (state.viewKind === "live" && state.view === event.session_id)) {
+        addUtterance(event);
+      }
+      scheduleLoadSessions();
+    } else if (event.type === "stopped") {
+      state.runningId = null;
+      state.sources = null;
+      refreshStatus();
+      loadSessions();
+    } else if (event.type === "transcribe_progress") {
+      showImportStatus(event.message);
+    } else if (event.type === "transcribe_done") {
+      hideImportStatus();
+      toast(`Расшифровка готова: ${fmtSessionDate(event.session_id)}`);
+      loadSessions();
+      openSession(event.session_id, "diar");
+    } else if (event.type === "transcribe_error") {
+      hideImportStatus();
+      toast(`Ошибка расшифровки: ${event.message}`, true, 8000);
+    } else if (event.type === "summary_done") {
+      delete summaryJobs[event.session_id];
+      toast(`Саммари готово: ${fmtSessionDate(event.session_id)}`);
+      loadSessions();
+      if (state.view === event.session_id && state.viewKind === "summary") {
+        openSession(event.session_id, "summary");
+      }
+    } else if (event.type === "summary_error") {
+      summaryJobs[event.session_id] = "error";
+      renderSessions();
+      toast(`Ошибка саммари: ${event.message}`, true, 8000);
+    } else if (event.type === "import_progress") {
+      if (event.job_id === importJobId) showImportStatus(event.message);
+    } else if (event.type === "import_done") {
+      if (event.job_id === importJobId) {
+        importJobId = null;
+        $("import-abort").hidden = true;
+        hideImportStatus();
+        toast(`Импорт готов: ${fmtSessionDate(event.session_id)}`);
+      }
+      loadSessions();
+      if (state.view === null) {
+        openSession(event.session_id);
+      }
+    } else if (event.type === "import_cancelled") {
+      if (event.job_id === importJobId) {
+        importJobId = null;
+        $("import-abort").hidden = true;
+        showImportStatus("импорт отменён, файлы удалены", false, false);
+        setTimeout(hideImportStatus, 4000);
+      }
+    } else if (event.type === "import_error") {
+      if (event.job_id === importJobId) {
+        importJobId = null;
+        $("import-abort").hidden = true;
+        showImportStatus(`ошибка импорта: ${event.message}`, true, false);
+      }
+      toast(`Ошибка импорта: ${event.message}`, true, 8000);
+    } else if (event.type === "diarize_progress") {
+      diarJobs[event.session_id] = "running";
+      renderSessions();
+    } else if (event.type === "diarize_done") {
+      delete diarJobs[event.session_id];
+      toast(`Диаризация готова: ${fmtSessionDate(event.session_id)}`);
+      loadSessions();
+      if (state.view === event.session_id) {
+        openSession(event.session_id, "diar");
+      }
+    } else if (event.type === "diarize_error") {
+      diarJobs[event.session_id] = "error";
+      renderSessions();
+      toast(`Ошибка диаризации: ${event.message}`, true, 8000);
+    } else if (event.type === "error") {
+      const where = event.channel ? ` (канал ${event.channel})` : "";
+      toast(`Ошибка${where}: ${event.message}`, true, 8000);
+      refreshStatus();
+    } else if (event.type === "merge_done") {
+      loadSessions();
+    }
+  };
+  ws.onclose = () => {
+    wsRetry = setTimeout(connect, 2000);
+  };
+}
+
+async function api(path) {
+  const resp = await fetch(path, { method: "POST" });
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => ({}));
+    toast(data.detail || `Ошибка ${resp.status}`, true);
+    return null;
+  }
+  return resp.json();
+}
+
+$("btn-start").onclick = async () => {
+  if (await api("/api/start")) refreshStatus();
+};
+$("btn-stop").onclick = async () => {
+  const result = await api("/api/stop");
+  if (result) {
+    refreshStatus();
+    toast(`Сессия сохранена: ${result.utterances.length} реплик`);
+  }
+};
+$("btn-live").onclick = openLive;
+$("btn-live-view").onclick = () => openSession(state.view, "live");
+$("btn-diar-view").onclick = () => openSession(state.view, "diar");
+$("btn-sum-view").onclick = () => openSession(state.view, "summary");
+$("btn-note").onclick = createNote;
+$("btn-summary").onclick = async () => {
+  const sid = state.view === "live" ? state.liveSessionId : state.view;
+  if (!sid) {
+    toast("Нет записи для саммари", true);
+    return;
+  }
+  if (summaryJobs[sid] === "running") return;
+  const resp = await api(`/api/sessions/${sid}/summarize`);
+  if (!resp) return;
+  summaryJobs[sid] = "running";
+  toast("Саммари готовится по транскрипту записи");
+  renderSessions();
+};
+$("subtitles").onchange = (e) => {
+  $("split").style.visibility = e.target.checked ? "visible" : "hidden";
+};
+
+async function init() {
+  const st = await (await fetch("/api/status")).json();
+  setStatus(st);
+  await loadSessions();
+  // WS подключаем до снятия снапшота: реплики, пришедшие между снапшотом и
+  // первым рендером, иначе теряются до следующего переключения встреч.
+  connect();
+  if (st.running || st.utterances > 0) {
+    await openLive();
+  } else if (sessions.length) {
+    await openSession(sessions[0].id);
+  }
+}
+
+init();
+setInterval(refreshStatus, 5000);
+</script>
+</body>
+</html>
